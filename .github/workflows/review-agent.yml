@@ -37,10 +37,22 @@ jobs:
       # This repo, at the exact commit of the workflow that is running — so a
       # workflow pinned by SHA never pulls a floating action. Nothing here is
       # secret; the repo is public.
+      # job.workflow_sha, not github.job_workflow_sha: the latter is not a
+      # context property, evaluated empty, and an empty ref made checkout fall
+      # back to the framework's default branch instead of the pinned commit.
+      - name: Check the framework pin
+        env:
+          FRAMEWORK_SHA: ${{ job.workflow_sha }}
+        run: |
+          if ! [[ "$FRAMEWORK_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::job.workflow_sha is '${FRAMEWORK_SHA}', not a commit SHA. Refusing to check out the framework: an empty ref falls back to its default branch, not the commit the caller pinned."
+            exit 1
+          fi
+          echo "Framework pinned at $FRAMEWORK_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Z0lGi4/enterprise-ci-templates
-          ref: ${{ github.job_workflow_sha }}
+          ref: ${{ job.workflow_sha }}
           path: .framework
       - uses: ./.framework/.github/actions/review-agent
         with:

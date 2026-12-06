@@ -86,9 +86,18 @@ review-agent this repo ships. The `v1` tag is moved too, as a human-readable
 marker of the current release only; nothing executes from it.
 
 Inside the workflows, this repo's own composite actions are used from a
-checkout of this repo at `github.job_workflow_sha` — the same commit the
-caller pinned — so a pinned workflow can never pull a floating action.
-That checkout is why this repo is public; it holds nothing secret.
+checkout of this repo at `job.workflow_sha` — the commit of the reusable
+workflow file the caller pinned — so a pinned workflow can never pull a
+floating action. That checkout is why this repo is public; it holds nothing
+secret.
+
+Until this was fixed the checkout used `github.job_workflow_sha`, which is
+not a context property and evaluated empty. `actions/checkout` treats an
+empty `ref` as "the default", so adopters ran the composite actions from
+this repo's `main`, not from the SHA they pinned; here it fell back to the
+triggering commit, which hid the bug. Every framework checkout is now
+preceded by a step that fails the job unless `job.workflow_sha` is a
+40-character commit SHA, so an empty pin can never silently float again.
 
 Coverage is enforced twice on a PR: the whole project must stay at or above
 80%, **and** the lines the PR changes must be at least 80% covered
@@ -121,8 +130,8 @@ the calling job in your own `.github/workflows/ci.yml`).
 - Third-party actions are pinned to commit SHAs, not mutable tags — update
   deliberately, not automatically.
   This repo's own composite actions are used from a checkout of this repo
-  at `github.job_workflow_sha`, the commit the caller pinned, so nothing in
-  the chain is a floating ref.
+  at `job.workflow_sha`, the commit the caller pinned (guarded: the job
+  fails if it is empty), so nothing in the chain is a floating ref.
   Automated supply-chain scanners flag it as "third-party action unpinned";
   it is first-party, same owner, same trust boundary as the workflow calling
   it. Pin it to a SHA only if this repo ever stops being ours.
