@@ -99,6 +99,33 @@ triggering commit, which hid the bug. Every framework checkout is now
 preceded by a step that fails the job unless `job.workflow_sha` is a
 40-character commit SHA, so an empty pin can never silently float again.
 
+### What `actionlint` does
+
+- Lints the caller repo's `.github/workflows/*.yml|yaml` with
+  [actionlint](https://github.com/rhysd/actionlint): expression and type
+  errors, untrusted input interpolated into `run:` (script injection), and
+  [shellcheck](https://github.com/koalaman/shellcheck) on every `run:` block.
+- **Blocking**: any finding fails `ci / actionlint`.
+- Both tools are downloaded at pinned versions, checked against a hardcoded
+  sha256 and against their own `--version` output. The runner image's own
+  shellcheck is never used. pyflakes is off, because it is not pinned.
+- Repo-specific suppressions go in the caller's own `.github/actionlint.yaml`
+  (actionlint reads it automatically); keep each one narrow and commented.
+- Repos that do not use `python-ci.yml`/`node-ci.yml` can call
+  `.github/workflows/actionlint.yml` on its own (see the header of that file).
+
+### Tool versions
+
+Bumped by hand, never by Dependabot: change the version **and** its sha256
+together in `.github/actions/actionlint/action.yml`, and update the local
+copies of the same tools at the same time, so a clean local run means a clean
+CI run.
+
+| Tool | Version | sha256 source |
+|---|---|---|
+| actionlint | 1.7.12 | `actionlint_1.7.12_checksums.txt` on the release (`linux_amd64.tar.gz`) |
+| shellcheck | 0.12.0 | GitHub's recorded digest for the release asset `shellcheck-v0.12.0.linux.x86_64.tar.gz` (shellcheck publishes no checksums file) |
+
 Coverage is enforced twice on a PR: the whole project must stay at or above
 80%, **and** the lines the PR changes must be at least 80% covered
 (`diff-cover` against the PR's base branch). The second check is what stops a
@@ -116,10 +143,12 @@ branch's existing protection. Idempotent. The steps below are what it does.
 
 ## Branch protection
 
-Required status checks are the five job names, not a single `ci` check:
-`ci / lint`, `ci / test`, `ci / secret-scan`, `ci / dependency-audit`,
-`ci / review-agent` (adjust the `ci /` prefix to match whatever you name
-the calling job in your own `.github/workflows/ci.yml`).
+Required status checks are the six job names, not a single `ci` check:
+`ci / lint`, `ci / actionlint`, `ci / test`, `ci / secret-scan`,
+`ci / dependency-audit`, `ci / review-agent` (adjust the `ci /` prefix to
+match whatever you name the calling job in your own
+`.github/workflows/ci.yml`). `scripts/bootstrap-repo.sh` still sets the
+original five; add `ci / actionlint` by hand until it does.
 
 ## Notes
 

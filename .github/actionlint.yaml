@@ -1,0 +1,15 @@
+# actionlint configuration for THIS repo's own workflows. Adopters lint their
+# own repos with their own .github/actionlint.yaml (if any); this file is not
+# applied to them.
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # job.workflow_sha is documented in the GitHub contexts reference
+      # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts,
+      # "job context": "The commit SHA of the workflow file that defines the
+      # current job"), but actionlint 1.7.12's type for the `job` context
+      # predates it. The regex pins both the property name and the start of
+      # the `job` context's type, so it cannot hide a typo in any other
+      # property or a missing property on any other context.
+      # Remove this when an actionlint release knows job.workflow_*.
+      - 'property "workflow_sha" is not defined in object type \{check_run_id: number; container: '
