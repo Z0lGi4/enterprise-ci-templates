@@ -1,0 +1,92 @@
+name: Test - actionlint
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+jobs:
+  # Proves the composite RUNS and that this repo's own workflows are clean
+  # under the pinned actionlint + shellcheck.
+  runs-clean:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/actionlint
+
+  # Proves it actually DETECTS, the same way test-secret-scan.yml does: a gate
+  # that is green because it cannot find anything is not a gate.
+  #
+  # The bad workflow is written to $RUNNER_TEMP at runtime, never committed
+  # and never under .github/workflows/, so GitHub never runs it and the
+  # runs-clean job never lints it. Its `$` + `{{` is joined at runtime: written
+  # literally here, GitHub would expand the PR title into THIS job's script,
+  # which is the very injection the canary is about.
+  #
+  # A failing outcome alone would also be produced by a download error or a
+  # crash, so the job also requires both findings in the log.
+  detects-injection-and-shellcheck:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Write a deliberately bad workflow
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bad"
+          D='$'
+          cat > "$RUNNER_TEMP/bad/bad.yml" <<EOF
+          name: bad
+          on: pull_request
+          jobs:
+            bad:
+              runs-on: ubuntu-latest
+              steps:
+                - run: echo "${D}{{ github.event.pull_request.title }}"
+                - run: echo ${D}GREETING
+          EOF
+          cat "$RUNNER_TEMP/bad/bad.yml"
+      - id: lint
+        uses: ./.github/actions/actionlint
+        continue-on-error: true
+        with:
+          files: ${{ runner.temp }}/bad/bad.yml
+          log-file: ${{ runner.temp }}/bad/actionlint.log
+      - name: Assert actionlint failed on both findings
+        env:
+          OUTCOME: ${{ steps.lint.outcome }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/bad/actionlint.log"
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::actionlint step outcome was '$OUTCOME' on a deliberately bad workflow; expected 'failure'."
+            exit 1
+          fi
+          if [ ! -s "$log" ]; then
+            echo "::error::actionlint failed but wrote no log: it crashed or never ran, which is not detection."
+            exit 1
+          fi
+          missing=0
+          for marker in \
+            '"github.event.pull_request.title" is potentially untrusted' \
+            'shellcheck reported issue in this script: SC2086:'; do
+            if grep -qF -- "$marker" "$log"; then
+              echo "found: $marker"
+            else
+              echo "::error::expected finding not in the log: $marker"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            cat "$log"
+            exit 1
+          fi
+          echo "actionlint correctly failed on the injection and the unquoted variable."
+
+  # The standalone reusable workflow, called the way a selective adopter
+  # would, so its pin guard and framework checkout run on every PR here too.
+  call-actionlint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/actionlint.yml

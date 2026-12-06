@@ -1,0 +1,56 @@
+name: actionlint (reusable)
+# The workflow linter on its own, for repos that do not call python-ci.yml or
+# node-ci.yml. Same composite action as the `actionlint` job in those two, so
+# the three cannot disagree. Blocking: any finding fails the check.
+#
+# Caller:
+#   name: actionlint
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#   jobs:
+#     actionlint:
+#       uses: Z0lGi4/enterprise-ci-templates/.github/workflows/actionlint.yml@<full commit sha> # v1
+#       # with:
+#       #   files: .github/workflows/ci.yml .github/workflows/deploy.yml
+on:
+  workflow_call:
+    inputs:
+      files:
+        description: >-
+          Space-separated workflow files and/or directories to lint, relative
+          to the repo root. A directory contributes its *.yml and *.yaml files.
+        type: string
+        default: '.github/workflows/'
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # This repo, at the exact commit of the workflow that is running — so a
+      # workflow pinned by SHA never pulls a floating action. Nothing here is
+      # secret; the repo is public.
+      # job.workflow_sha, not github.job_workflow_sha: the latter is not a
+      # context property, evaluated empty, and an empty ref made checkout fall
+      # back to the framework's default branch instead of the pinned commit.
+      - name: Check the framework pin
+        env:
+          FRAMEWORK_SHA: ${{ job.workflow_sha }}
+        run: |
+          if ! [[ "$FRAMEWORK_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::job.workflow_sha is '${FRAMEWORK_SHA}', not a commit SHA. Refusing to check out the framework: an empty ref falls back to its default branch, not the commit the caller pinned."
+            exit 1
+          fi
+          echo "Framework pinned at $FRAMEWORK_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Z0lGi4/enterprise-ci-templates
+          ref: ${{ job.workflow_sha }}
+          path: .framework
+      - uses: ./.framework/.github/actions/actionlint
+        with:
+          files: ${{ inputs.files }}

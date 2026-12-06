@@ -86,9 +86,45 @@ review-agent this repo ships. The `v1` tag is moved too, as a human-readable
 marker of the current release only; nothing executes from it.
 
 Inside the workflows, this repo's own composite actions are used from a
-checkout of this repo at `github.job_workflow_sha` — the same commit the
-caller pinned — so a pinned workflow can never pull a floating action.
-That checkout is why this repo is public; it holds nothing secret.
+checkout of this repo at `job.workflow_sha` — the commit of the reusable
+workflow file the caller pinned — so a pinned workflow can never pull a
+floating action. That checkout is why this repo is public; it holds nothing
+secret.
+
+Until this was fixed the checkout used `github.job_workflow_sha`, which is
+not a context property and evaluated empty. `actions/checkout` treats an
+empty `ref` as "the default", so adopters ran the composite actions from
+this repo's `main`, not from the SHA they pinned; here it fell back to the
+triggering commit, which hid the bug. Every framework checkout is now
+preceded by a step that fails the job unless `job.workflow_sha` is a
+40-character commit SHA, so an empty pin can never silently float again.
+
+### What `actionlint` does
+
+- Lints the caller repo's `.github/workflows/*.yml|yaml` with
+  [actionlint](https://github.com/rhysd/actionlint): expression and type
+  errors, untrusted input interpolated into `run:` (script injection), and
+  [shellcheck](https://github.com/koalaman/shellcheck) on every `run:` block.
+- **Blocking**: any finding fails `ci / actionlint`.
+- Both tools are downloaded at pinned versions, checked against a hardcoded
+  sha256 and against their own `--version` output. The runner image's own
+  shellcheck is never used. pyflakes is off, because it is not pinned.
+- Repo-specific suppressions go in the caller's own `.github/actionlint.yaml`
+  (actionlint reads it automatically); keep each one narrow and commented.
+- Repos that do not use `python-ci.yml`/`node-ci.yml` can call
+  `.github/workflows/actionlint.yml` on its own (see the header of that file).
+
+### Tool versions
+
+Bumped by hand, never by Dependabot: change the version **and** its sha256
+together in `.github/actions/actionlint/action.yml`, and update the local
+copies of the same tools at the same time, so a clean local run means a clean
+CI run.
+
+| Tool | Version | sha256 source |
+|---|---|---|
+| actionlint | 1.7.12 | `actionlint_1.7.12_checksums.txt` on the release (`linux_amd64.tar.gz`) |
+| shellcheck | 0.12.0 | GitHub's recorded digest for the release asset `shellcheck-v0.12.0.linux.x86_64.tar.gz` (shellcheck publishes no checksums file) |
 
 Coverage is enforced twice on a PR: the whole project must stay at or above
 80%, **and** the lines the PR changes must be at least 80% covered
@@ -107,10 +143,12 @@ branch's existing protection. Idempotent. The steps below are what it does.
 
 ## Branch protection
 
-Required status checks are the five job names, not a single `ci` check:
-`ci / lint`, `ci / test`, `ci / secret-scan`, `ci / dependency-audit`,
-`ci / review-agent` (adjust the `ci /` prefix to match whatever you name
-the calling job in your own `.github/workflows/ci.yml`).
+Required status checks are the six job names, not a single `ci` check:
+`ci / lint`, `ci / actionlint`, `ci / test`, `ci / secret-scan`,
+`ci / dependency-audit`, `ci / review-agent` (adjust the `ci /` prefix to
+match whatever you name the calling job in your own
+`.github/workflows/ci.yml`). `scripts/bootstrap-repo.sh` still sets the
+original five; add `ci / actionlint` by hand until it does.
 
 ## Notes
 
@@ -121,8 +159,8 @@ the calling job in your own `.github/workflows/ci.yml`).
 - Third-party actions are pinned to commit SHAs, not mutable tags — update
   deliberately, not automatically.
   This repo's own composite actions are used from a checkout of this repo
-  at `github.job_workflow_sha`, the commit the caller pinned, so nothing in
-  the chain is a floating ref.
+  at `job.workflow_sha`, the commit the caller pinned (guarded: the job
+  fails if it is empty), so nothing in the chain is a floating ref.
   Automated supply-chain scanners flag it as "third-party action unpinned";
   it is first-party, same owner, same trust boundary as the workflow calling
   it. Pin it to a SHA only if this repo ever stops being ours.
