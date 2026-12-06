@@ -2,7 +2,9 @@
 # own repos with their own .github/actionlint.yaml (if any); this file is not
 # applied to them.
 paths:
-  .github/workflows/**/*.{yml,yaml}:
+  # Flat on purpose: GitHub only reads workflows directly in .github/workflows/,
+  # and every workflow in this repo is .yml. A narrower key is a narrower ignore.
+  .github/workflows/*.yml:
     ignore:
       # job.workflow_sha is documented in the GitHub contexts reference
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts,
